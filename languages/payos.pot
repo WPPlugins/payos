@@ -1,0 +1,276 @@
+# Copyright (C) 2024 payOS Team
+# This file is distributed under the GNU General Public License v3.0.
+msgid ""
+msgstr ""
+"Project-Id-Version: payOS 1.0.2\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payos-woo\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2024-08-27T04:51:48+02:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.10.0\n"
+"X-Domain: payos\n"
+
+#. Plugin Name of the plugin
+#: C:\xampp\htdocs\wordpress\wp-content\plugins\payos-woo\payos.php
+msgid "payOS"
+msgstr ""
+
+#. Plugin URI of the plugin
+#: C:\xampp\htdocs\wordpress\wp-content\plugins\payos-woo\payos.php
+msgid "https://payos.vn/docs/tich-hop-webhook/woocommerce/"
+msgstr ""
+
+#. Description of the plugin
+#: C:\xampp\htdocs\wordpress\wp-content\plugins\payos-woo\payos.php
+msgid "Quick bank transfer by generating QR codes that are accepted by 37 Vietnam banking App: Vietcombank, Vietinbank, BIDV, ACB, VPBank, MBank, TPBank, Digimi, MSB ... Developed for WooCommerce."
+msgstr ""
+
+#. Author of the plugin
+#: C:\xampp\htdocs\wordpress\wp-content\plugins\payos-woo\payos.php
+msgid "payOS Team"
+msgstr ""
+
+#. Author URI of the plugin
+#: C:\xampp\htdocs\wordpress\wp-content\plugins\payos-woo\payos.php
+msgid "https://payos.vn"
+msgstr ""
+
+#: classes/class-payos.php:75
+#: classes/class-payos.php:267
+msgid "Payment by bank transfer (Scan VietQR)"
+msgstr ""
+
+#: classes/class-payos.php:76
+msgid "Take payments by scanning QR code with Vietnamese banking App. Supported by most major banks in Vietnam"
+msgstr ""
+
+#: classes/class-payos.php:122
+msgid "payOS has not been set up yet!"
+msgstr ""
+
+#: classes/class-payos.php:136
+msgid "payOS has not been set up by the administrator. Please contact the system administrator."
+msgstr ""
+
+#: classes/class-payos.php:162
+msgid "Successful webhook registration"
+msgstr ""
+
+#: classes/class-payos.php:169
+msgid "Webhook creation failed"
+msgstr ""
+
+#: classes/class-payos.php:175
+msgid "Settings saved"
+msgstr ""
+
+#: classes/class-payos.php:181
+msgid "Can not save settings! Please refresh this page."
+msgstr ""
+
+#: classes/class-payos.php:258
+msgid "Enable/Disable"
+msgstr ""
+
+#: classes/class-payos.php:260
+msgid "Enable bank transfer"
+msgstr ""
+
+#: classes/class-payos.php:264
+msgid "Title"
+msgstr ""
+
+#: classes/class-payos.php:266
+msgid "This controls the title which the user sees during checkout."
+msgstr ""
+
+#: classes/class-payos.php:271
+msgid "Description"
+msgstr ""
+
+#: classes/class-payos.php:273
+msgid "Payment method description that the customer will see on your checkout."
+msgstr ""
+
+#: classes/class-payos.php:274
+msgid "Pay for orders via payOS. Supported by almost Vietnamese banking apps"
+msgstr ""
+
+#: classes/class-payos.php:291
+msgid "Show less"
+msgstr ""
+
+#: classes/class-payos.php:292
+#: classes/class-payos.php:373
+msgid "No Connection"
+msgstr ""
+
+#: classes/class-payos.php:292
+#: classes/class-payos.php:375
+msgid "Connected"
+msgstr ""
+
+#: classes/class-payos.php:293
+msgid "Hide"
+msgstr ""
+
+#: classes/class-payos.php:294
+#: classes/class-payos.php:397
+#: classes/class-payos.php:404
+#: classes/class-payos.php:411
+msgid "Show"
+msgstr ""
+
+#: classes/class-payos.php:368
+msgid "Connection Information"
+msgstr ""
+
+#: classes/class-payos.php:378
+msgid "Gateway name"
+msgstr ""
+
+#: classes/class-payos.php:379
+msgid "Account number"
+msgstr ""
+
+#: classes/class-payos.php:380
+msgid "Account name"
+msgstr ""
+
+#: classes/class-payos.php:381
+msgid "Bank"
+msgstr ""
+
+#: classes/class-payos.php:389
+msgid "Enter information of payOS"
+msgstr ""
+
+#: classes/class-payos.php:394
+msgid "Client ID"
+msgstr ""
+
+#: classes/class-payos.php:401
+msgid "API Key"
+msgstr ""
+
+#: classes/class-payos.php:408
+msgid "Checksum Key"
+msgstr ""
+
+#: classes/class-payos.php:414
+msgid "Check connection payOS"
+msgstr ""
+
+#: classes/class-payos.php:415
+msgid "Instructions to get Client ID and API Key"
+msgstr ""
+
+#: classes/class-payos.php:421
+msgid "Prefix:"
+msgstr ""
+
+#: classes/class-payos.php:424
+msgid "Maximum 3 characters, no spaces and no special characters. If contained, it will be deleted. Please do not prefix starting with FT, TF, TT, VQR"
+msgstr ""
+
+#: classes/class-payos.php:428
+msgid "Status if payment is successful:"
+msgstr ""
+
+#: classes/class-payos.php:440
+msgid "Status if payment is failed:"
+msgstr ""
+
+#: classes/class-payos.php:452
+msgid "Redirect payOS:"
+msgstr ""
+
+#: classes/class-payos.php:456
+msgid "On/Off"
+msgstr ""
+
+#: classes/class-payos.php:469
+msgid "Please wait..."
+msgstr ""
+
+#: classes/class-payos.php:470
+#: classes/class-payos.php:491
+msgid "Cannot show payment link"
+msgstr ""
+
+#: classes/class-payos.php:484
+#: classes/class-payos.php:488
+msgid "Order has been successfully paid."
+msgstr ""
+
+#: classes/class-payos.php:615
+msgid "Awaiting payment"
+msgstr ""
+
+#: classes/class-payos.php:635
+msgid "Not use PayOS as payment method"
+msgstr ""
+
+#: classes/class-payos.php:638
+msgid "Not use PayOS payment gateway"
+msgstr ""
+
+#: classes/class-payos.php:693
+msgid "Your order has been cancelled."
+msgstr ""
+
+#: classes/class-payos.php:697
+msgid "Thank you. Your order has been fulfilled."
+msgstr ""
+
+#: classes/class-payos.php:699
+msgid "Thank you. Your order is processing."
+msgstr ""
+
+#: classes/class-payos.php:754
+#: classes/class-payos.php:807
+msgid "Webhook delivered successfully"
+msgstr ""
+
+#: classes/class-payos.php:764
+#: classes/class-payos.php:929
+msgid "Data not integrity"
+msgstr ""
+
+#. translators: %d: order code
+#: classes/class-payos.php:773
+msgid "Error when get order #%d"
+msgstr ""
+
+#: classes/class-payos.php:784
+msgid "Order has been overpaid"
+msgstr ""
+
+#: classes/class-payos.php:791
+msgid "Order has been cancelled"
+msgstr ""
+
+#. translators: 1: order code, 2: amount, 3: description, 4: account number, 5: reference
+#: classes/class-payos.php:799
+msgid "<b>Transaction Information:</b> <br> Order Code: %1$s <br> Amount: %2$s <br> Description: %3$s <br> Account Number: %4$s <br> Reference: %5$s"
+msgstr ""
+
+#: classes/class-payos.php:847
+msgid "Webhook creation request failed: "
+msgstr ""
+
+#: classes/class-payos.php:853
+msgid "Webhook confirmed"
+msgstr ""
+
+#: classes/class-payos.php:858
+msgid "Webhook creation response did not meet success criteria."
+msgstr ""
+
+#: payos.php:70
+msgid "Setting"
+msgstr ""
