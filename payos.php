@@ -9,7 +9,7 @@
  * Text Domain: payos
  * Requires Plugins: woocommerce
  * Domain Path: /languages
- * Version: 1.0.3
+ * Version: 1.0.4
  * Tested up to: 6.6
  * License: GNU General Public License v3.0
  */

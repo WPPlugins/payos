@@ -39,8 +39,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	/**
 	 * Constructor for the gateway.
 	 */
-	const PAYOS_URL_MERCHANT_API = "https://dev.api-merchant.payos.vn";
-	static private $PAYOS_CHECKOUT_HOST = "https://dev.pay.payos.vn";
+	const PAYOS_URL_MERCHANT_API = "https://api-merchant.payos.vn";
+	static private $PAYOS_CHECKOUT_HOST = "https://pay.payos.vn";
 	static private $PAYOS_URL_CREATE_PAYMENT_LINK = self::PAYOS_URL_MERCHANT_API . "/v2/payment-requests";
 	static private $PAYOS_URL_CONFIRM_WEBHOOK = self::PAYOS_URL_MERCHANT_API . "/confirm-webhook";
 	static private $URL_GET_PAYMENT_LINK_INFO = self::PAYOS_URL_MERCHANT_API . "/v2/payment-requests/";
@@ -71,7 +71,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	{
 		$this->id                 = 'payos';
 		$this->has_fields         = false;
-		$this->icon               = apply_filters('woocommerce_icon_payos', plugins_url('../assets/img/payos_crop.png', __FILE__));
+		$this->icon               = apply_filters('woocommerce_icon_payos', PAYOS_GATEWAY_URL . '/assets/img/payos_crop.png');
 		$this->method_title       = __('Payment by bank transfer (Scan VietQR)', 'payos');
 		$this->method_description = __('Take payments by scanning QR code with Vietnamese banking App. Supported by most major banks in Vietnam', 'payos');
 
@@ -282,11 +282,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 
 	public function payos_enqueue_admin_script()
 	{
-		if ('no' === $this->enabled) {
-			return;
-		}
-		wp_enqueue_script('payos-select2-script', plugins_url('../assets/js/select2.min.js', __FILE__), array(), false, true);
-		wp_register_script('payos-admin-script', plugins_url('../assets/js/payos-admin.js', __FILE__), array('jquery'), false, true);
+		wp_enqueue_script('payos-select2-script', PAYOS_GATEWAY_URL . '/assets/js/select2.min.js', array(), false, true);
+		wp_register_script('payos-admin-script', PAYOS_GATEWAY_URL . '/assets/js/payos-admin.js', array('jquery'), false, true);
 		$payos_admin_data = array(
 			'show_less' => __('Show less', 'payos'),
 			'connect_status' => $this->payos_gateway_settings['link_webhook'] == 'no' ? __('No Connection', 'payos') : __('Connected', 'payos'),
@@ -295,8 +292,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		);
 		wp_localize_script('payos-admin-script', 'payos_data', $payos_admin_data);
 		wp_enqueue_script('payos-admin-script');
-		wp_enqueue_style('payos-select2-styles', plugins_url('../assets/css/select2.min.css', __FILE__), array(), false, true, 'all');
-		wp_enqueue_style('payos-custom-styles', plugins_url('../assets/css/payos-admin.css', __FILE__), array(), false, true, 'all');
+		wp_enqueue_style('payos-select2-styles', PAYOS_GATEWAY_URL . '/assets/css/select2.min.css', array(), false, 'all');
+		wp_enqueue_style('payos-custom-styles', PAYOS_GATEWAY_URL . '/assets/css/payos-admin.css', array(), false, 'all');
 		// Verify the media type because when load use admin_enqueue_scripts, it set media to '1'
 		global $wp_styles;
 		if (isset($wp_styles->registered['payos-select2-styles']) && $wp_styles->registered['payos-select2-styles']->args !== 'all') {
@@ -306,7 +303,6 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			$wp_styles->registered['payos-custom-styles']->args = 'all';
 		}
 	}
-
 	/**
 	 * Generate account details html.
 	 *
@@ -468,7 +464,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$payos_data = array(
 			'message' => __('Please wait...', 'payos'),
 			'error_message' => __('Cannot show payment link', 'payos'),
-			'icon' => plugins_url('../assets/img/failed.png', __FILE__),
+			'icon' =>  PAYOS_GATEWAY_URL . '/assets/img/failed.png',
 			'redirect_url' => '',
 			'checkout_url' => '',
 			'status' => isset($attributes['status']) ? $attributes['status'] : 'DEFAULT'
@@ -480,24 +476,24 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			if ($order) {
 				$payos_data['redirect_url'] = $order->get_checkout_order_received_url();
 				$payos_data['checkout_url'] = str_replace('/web/', '/embedded/', isset($attributes['checkout_url']) ? $attributes['checkout_url'] : '');
-				$payos_data['icon'] = plugins_url('../assets/img/success.png', __FILE__);
+				$payos_data['icon'] =  PAYOS_GATEWAY_URL . '/assets/img/success.png';
 				$payos_data['message'] = __('Order has been successfully paid.', 'payos');
 			}
 		} elseif ($payos_data['status'] === 'PAID') {
-			$payos_data['icon'] = plugins_url('../assets/img/success.png', __FILE__);
+			$payos_data['icon'] = PAYOS_GATEWAY_URL . '/assets/img/success.png';
 			$payos_data['message'] = __('Order has been successfully paid.', 'payos');
 		} elseif ($payos_data['status'] === 'ERROR') {
-			$payos_data['icon'] = plugins_url('../assets/img/failed.png', __FILE__);
+			$payos_data['icon'] = PAYOS_GATEWAY_URL . '/assets/img/failed.png';
 			$payos_data['message'] = __('Cannot show payment link', 'payos');
 		}
 
 		// Register and enqueue the script
-		wp_enqueue_style('payos-checkout-styles', plugins_url('../assets/css/payos-checkout.css', __FILE__), array(), false, 'all');
+		wp_enqueue_style('payos-checkout-styles', PAYOS_GATEWAY_URL . '/assets/css/payos-checkout.css', array(), false, 'all');
 		global $wp_styles;
 		if (isset($wp_styles->registered['payos-checkout-styles']) && $wp_styles->registered['payos-checkout-styles']->args !== 'all') {
 			$wp_styles->registered['payos-checkout-styles']->args = 'all';
 		}
-		wp_register_script('payos-checkout-script', plugins_url('../assets/js/payos-checkout.js', __FILE__), array('jquery'), false, true);
+		wp_register_script('payos-checkout-script', PAYOS_GATEWAY_URL . '/assets/js/payos-checkout.js', array('jquery'), false, true);
 		wp_localize_script('payos-checkout-script', 'payos_checkout_data', $payos_data);
 		wp_enqueue_script('payos-checkout-script');
 
