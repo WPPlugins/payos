@@ -9,14 +9,14 @@
  * Text Domain: payos
  * Requires Plugins: woocommerce
  * Domain Path: /languages
- * Version: 1.0.4
+ * Version: 1.0.5
  * Tested up to: 6.6
  * License: GNU General Public License v3.0
  */
 
 
 defined('ABSPATH') or exit;
-define('PAYOS_GATEWAY_VERSION', '1.0.3');
+define('PAYOS_GATEWAY_VERSION', '1.0.5');
 define('PAYOS_GATEWAY_URL', untrailingslashit(plugins_url(basename(plugin_dir_path(__FILE__)), basename(__FILE__))));
 define('PAYOS_GATEWAY_PATH', untrailingslashit(plugin_dir_path(__FILE__)));
 
@@ -63,6 +63,15 @@ function payos_add_setting()
     if (class_exists('WooCommerce')) {
         // Add "Settings" link when the plugin is active
         add_filter('plugin_action_links_' . plugin_basename(__FILE__), 'payos_add_settings_link');
+        add_filter('wc_order_statuses', 'add_underpaid_to_order_statuses');
+        register_post_status('wc-underpaid', array(
+            'label' => __('Underpaid', 'payos'),
+            'public' => true,
+            'show_in_admin_status_list' => true,
+            'show_in_admin_all_list' => true,
+            'exclude_from_search' => false,
+            'label_count' => _n_noop(__('Underpaid', 'payos') . ' (%s)', __('Underpaid', 'payos') . ' (%s)', 'payos')
+        ));
     }
 }
 function payos_add_settings_link($links)
@@ -75,4 +84,17 @@ function payos_add_settings_link($links)
 function payos_load_plugin_textdomain()
 {
     load_plugin_textdomain('payos', false, dirname(plugin_basename(__FILE__)) . '/languages');
+}
+
+
+function add_underpaid_to_order_statuses($order_statuses)
+{
+    $new_order_statuses = array();
+    foreach ($order_statuses as $key => $status) {
+        $new_order_statuses[$key] = $status;
+        if ('wc-on-hold' === $key) {
+            $new_order_statuses['wc-underpaid'] =  __('Underpaid', 'payos');
+        }
+    }
+    return $new_order_statuses;
 }

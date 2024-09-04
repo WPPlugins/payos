@@ -4,8 +4,8 @@ Contributors: diepmagik, locbt, hungnd, khanhnm
 Tags: payos, vietqr, casso, woocommerce, payment
 Requires at least: 4.7
 Tested up to: 6.6
-Stable tag: 1.0.4
-Version: 1.0.4
+Stable tag: 1.0.5
+Version: 1.0.5
 Requires PHP: 7.0
 License: GNU General Public License v3.0
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -87,6 +87,9 @@ Ensure that your WooCommerce order statuses are correctly configured and that th
 
 = 1.0.4 = 
 * Fix: Fixed assets URL.
+
+= 1.0.5 =
+* Added: Add new status UNDERPAID for order.
 
 == Upgrade Notice ==
 

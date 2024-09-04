@@ -46,6 +46,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	static private $URL_GET_PAYMENT_LINK_INFO = self::PAYOS_URL_MERCHANT_API . "/v2/payment-requests/";
 	static private $PAYOS_SUCCESS = "00";
 	static private $PAYOS_NOT_FOUND_ORDER_CODE = 101;
+	static private $PAYOS_ORDER_EXIST = 231;
 	static private $PAYOS_WEBHOOK_ENDPOINT = "verify_payos_webhook";
 	static private $payos_default_settings = array(
 		'use_payment_gateway'         => 'yes',
@@ -54,7 +55,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		'checksum_key' => '',
 		'order_status' => array(
 			'order_status_after_paid'   => 'wc-processing',
-			'order_status_after_underpaid' => 'wc-failed',
+			'order_status_after_underpaid' => 'wc-underpaid',
+			'order_status_after_failed' => 'wc-failed',
 		),
 		'transaction_prefix' => 'DH',
 		'redirect' => 'yes',
@@ -138,20 +140,20 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		}
 	}
 
+	function payos_sanitize_recursive($data)
+	{
+		if (is_array($data)) {
+			return array_map(array($this, 'payos_sanitize_recursive'), $data);
+		} else {
+			return sanitize_text_field($data);
+		}
+	}
 
 	public function payos_save_settings_and_webhook()
 	{
-		function payos_sanitize_recursive($data)
-		{
-			if (is_array($data)) {
-				return array_map('payos_sanitize_recursive', $data);
-			} else {
-				return sanitize_text_field($data);
-			}
-		}
 		if (is_array($_REQUEST['payos_gateway_settings'])) {
 			// Sanitize each field in the payos_gateway_settings array
-			$sanitized_settings = payos_sanitize_recursive($_REQUEST['payos_gateway_settings']);
+			$sanitized_settings = $this->payos_sanitize_recursive($_REQUEST['payos_gateway_settings']);
 
 			$create_webhook = $this->payos_create_webhook($sanitized_settings);
 			if ($create_webhook) {
@@ -236,12 +238,16 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			// Update sanitized transaction prefix
 			$_REQUEST['payos_gateway_settings']['transaction_prefix'] = $transaction_prefix;
 
+			// Update sanitized order status
+			$sanitized_order_status = $this->payos_sanitize_recursive($_REQUEST['payos_gateway_settings']['order_status']);
+
 			// Update the option with sanitized data
 			update_option('payos_gateway_settings', array(
 				'client_id' => $client_id,
 				'api_key' => $api_key,
 				'checksum_key' => $checksum_key,
 				'transaction_prefix' => $transaction_prefix,
+				'order_status' => $sanitized_order_status,
 				'link_webhook' => sanitize_text_field($_REQUEST['payos_gateway_settings']['link_webhook'])
 			));
 		}
@@ -433,12 +439,24 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 				</td>
 			</tr>
 			<tr>
-				<th scope="row">' . esc_html(__('Status if payment is failed:', 'payos')) . '</th>
+				<th scope="row">' . esc_html(__('Status if payment is underpaid:', 'payos')) . '</th>
 				<td id="payos_gateway_settings">
 					<select name="payos_gateway_settings[order_status][order_status_after_underpaid]" id="order_status_after_underpaid">';
 
 			foreach ($this->payos_get_order_statuses_after_underpaid() as $key => $value) {
 				$payment_gateway_config .= '<option value="' . esc_attr($key) . '" ' . selected($key, $this->payos_gateway_settings['order_status']['order_status_after_underpaid'], false) . '>' . esc_html($value) . '</option>';
+			}
+
+			$payment_gateway_config .= '</select>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row">' . esc_html(__('Status if payment is failed:', 'payos')) . '</th>
+				<td id="payos_gateway_settings">
+					<select name="payos_gateway_settings[order_status][order_status_after_failed]" id="order_status_after_failed">';
+
+			foreach ($this->payos_get_order_statuses_after_failed() as $key => $value) {
+				$payment_gateway_config .= '<option value="' . esc_attr($key) . '" ' . selected($key, $this->payos_gateway_settings['order_status']['order_status_after_failed'], false) . '>' . esc_html($value) . '</option>';
 			}
 
 			$payment_gateway_config .= '</select>
@@ -475,7 +493,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			$order = wc_get_order($attributes['order_id']);
 			if ($order) {
 				$payos_data['redirect_url'] = $order->get_checkout_order_received_url();
-				$payos_data['checkout_url'] = str_replace('/web/', '/embedded/', isset($attributes['checkout_url']) ? $attributes['checkout_url'] : '');
+				$payos_data['checkout_url'] =  isset($attributes['checkout_url']) ? $attributes['checkout_url'] : '';
 				$payos_data['icon'] =  PAYOS_GATEWAY_URL . '/assets/img/success.png';
 				$payos_data['message'] = __('Order has been successfully paid.', 'payos');
 			}
@@ -542,35 +560,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			$this->use_payment_gateway_template('ERROR');
 			return;
 		}
-		// get order from payOS
-		try {
-			$response = $this->handle_fetch_payos(self::$URL_GET_PAYMENT_LINK_INFO . $order_id, 'GET');
 
-			// check status if pending return checkout_url
-			if ($response['status'] === 'PENDING') {
-				$checkout_url = self::$PAYOS_CHECKOUT_HOST . '/web/' . $response['id'];
-				$this->use_payment_gateway_template('PENDING', $checkout_url, $order);
-				return;
-			}
-
-			// check amount
-			if ((string) $response['amount'] !== $order->get_total()) {
-				throw new Exception(sprintf('Can not use this payment gateway on this store'));
-			}
-
-			if ($response['status'] === 'PAID') {
-				$this->use_payment_gateway_template('PAID');
-				return;
-			}
-		} catch (Exception $e) {
-			if ($e->getCode() !== self::$PAYOS_NOT_FOUND_ORDER_CODE) {
-				$logger->error(sprintf('Error when get PayOS payment link #%d', $order_id), array('source' => 'payos', 'order' => $order_id, 'error' => $e->getMessage()));
-				$this->use_payment_gateway_template('ERROR');
-				return;
-			}
-		}
-
-		// create payment link
+		// get checkout url
 		try {
 			$checkout_url = $this->get_payos_payment_url($order_id);
 			$this->use_payment_gateway_template('PENDING', $checkout_url, $order);
@@ -633,6 +624,10 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		if (!isset($payos_gateway_settings['use_payment_gateway']) || $payos_gateway_settings['use_payment_gateway'] !== 'yes') {
 			throw new Exception(__('Not use PayOS payment gateway', 'payos'));
 		}
+		$payment_link_id = $order->get_meta('_wc_order_payos_payment_link_id') ?? null;
+		if ($payment_link_id) {
+			return self::$PAYOS_CHECKOUT_HOST . '/embedded/' . $payment_link_id;
+		}
 		try {
 			parse_str(sanitize_text_field($_SERVER['QUERY_STRING']), $query_str_arr);
 			$query_str_arr = array_map('sanitize_text_field', $query_str_arr);
@@ -671,8 +666,16 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			$data["signature"] = $request_data_signature;
 
 			$result = $this->handle_fetch_payos(self::$PAYOS_URL_CREATE_PAYMENT_LINK, 'POST', $data);
-			return $result['checkoutUrl'];
+			$order->update_meta_data('_wc_order_payos_payment_link_id', $result['paymentLinkId']);
+			$order->save();
+			return str_replace('/web/', '/embedded/', $result['checkoutUrl']);
 		} catch (Exception $e) {
+			if (intval($e->getCode()) === self::$PAYOS_ORDER_EXIST) {
+				$result = $this->handle_fetch_payos(self::$URL_GET_PAYMENT_LINK_INFO . $order->get_id());
+				$order->update_meta_data('_wc_order_payos_payment_link_id', $result['id']);
+				$order->save();
+				return self::$PAYOS_CHECKOUT_HOST . '/embedded/' . $result['id'];
+			}
 			throw new Exception(esc_html($e->getMessage()), intval($e->getCode()));
 		}
 	}
@@ -681,12 +684,14 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	{
 		if ($order && $order->get_payment_method() === 'payos') {
 			$status = $order->get_status();
-			$order_status_after_underpaid = isset($this->payos_gateway_settings["order_status"]["order_status_after_underpaid"]) ? $this->payos_gateway_settings["order_status"]["order_status_after_underpaid"] : '';
+			$order_status_after_failed = isset($this->payos_gateway_settings["order_status"]["order_status_after_failed"]) ? $this->payos_gateway_settings["order_status"]["order_status_after_failed"] : '';
 			$order_status_after_paid = isset($this->payos_gateway_settings["order_status"]["order_status_after_paid"]) ? $this->payos_gateway_settings["order_status"]["order_status_after_paid"] : '';
-
+			$order_status_after_underpaid = isset($this->payos_gateway_settings["order_status"]["order_status_after_underpaid"]) ? $this->payos_gateway_settings["order_status"]["order_status_after_underpaid"] : '';
 			switch ($status) {
-				case str_contains($order_status_after_underpaid, $order->get_status()):
+				case str_contains($order_status_after_failed, $order->get_status()):
 					return esc_html__('Your order has been cancelled.', 'payos');
+				case str_contains($order_status_after_underpaid, $order->get_status()):
+					return esc_html__('Your order is underpaid.', 'payos');
 				case str_contains('wc-completed', $order->get_status()):
 				case str_contains('wc-refunded', $order->get_status()):
 				case str_contains($order_status_after_paid, $order->get_status()):
@@ -704,7 +709,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			'wc-pending',
 			// 'wc-processing',
 			// 'wc-on-hold',
-			'wc-completed',
+			// 'wc-completed',
+			'wc-underpaid',
 			'wc-cancelled',
 			'wc-refunded',
 			'wc-failed',
@@ -726,8 +732,31 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			'wc-processing',
 			'wc-on-hold',
 			'wc-completed',
-			'wc-cancelled',
-			'wc-refunded',
+			// 'wc-underpaid',
+			// 'wc-cancelled',
+			// 'wc-refunded',
+			// 'wc-failed',
+		);
+		$statuses =  wc_get_order_statuses();
+		for ($i = 0; $i < count($wooRemovedStatuses); $i++) {
+			$statusName = $wooRemovedStatuses[$i];
+			if (isset($statuses[$statusName])) {
+				unset($statuses[$statusName]);
+			}
+		}
+		return $statuses;
+	}
+
+	public function payos_get_order_statuses_after_failed()
+	{
+		$wooRemovedStatuses = array(
+			'wc-pending',
+			'wc-processing',
+			'wc-on-hold',
+			'wc-completed',
+			'wc-underpaid',
+			// 'wc-cancelled',
+			// 'wc-refunded',
 			// 'wc-failed',
 		);
 		$statuses =  wc_get_order_statuses();
@@ -750,46 +779,60 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 				echo esc_html__('Webhook delivered successfully', 'payos');
 				die();
 			}
+
 			if ($body['code'] !== self::$PAYOS_SUCCESS) {
 				throw new Exception(strval($body['desc']), intval($body['code']));
 			}
 			$transaction = $body['data'];
-			// --------------Xac thuc du lieu webhook-------------------
-			$signature = $this->create_signature($transaction);
-			if (!$body['signature'] || $signature !== $body['signature']) {
-				throw new Exception(__('Data not integrity', 'payos'));
-			}
-			// ---------------------------------------------------------
-			// Xu ly du lieu giao dich
 			$order_code = $transaction['orderCode'];
 			$order = wc_get_order($order_code);
-			$payos_gateway_settings = get_option('payos_gateway_settings');
 			if (!$order) {
 				/* translators: %d: order code */
 				throw new Exception(sprintf(__('Error when get order #%d', 'payos'), $order_code));
 			}
-			$rest_amount = intval($transaction['amount']) - intval($order->get_total());
+			$payos_gateway_settings = get_option('payos_gateway_settings');
+			// --------------Xac thuc du lieu webhook-------------------
+			$signature = $this->create_signature($transaction);
+			if (!$body['signature'] || $signature !== $body['signature']) {
+				$order->update_status($payos_gateway_settings['order_status']['order_status_after_failed']);
+				$order->add_order_note(__('Order has been cancelled', 'payos'));
+				throw new Exception(__('Data not integrity', 'payos'));
+			}
+			// ---------------------------------------------------------
+			// Xu ly du lieu giao dich
+			$current_amount_paid = intval($order->get_meta('_wc_order_payos_amount_paid', true)) ?? 0;
+			$new_transaction_amount = intval($transaction['amount']);
+			$updated_amount_paid = $current_amount_paid + $new_transaction_amount;
+			$order->update_meta_data('_wc_order_payos_amount_paid', $updated_amount_paid);
+
+			// Calculate the remaining amount to be paid
+			$rest_amount = intval($order->get_total()) - $updated_amount_paid;
+
 			switch (true) {
-				case $rest_amount >= 0:
+				case $rest_amount <= 0:
 					$order->payment_complete();
-					wc_reduce_stock_levels($order_code);
+					wc_reduce_stock_levels($order->get_id());
 					if (isset($payos_gateway_settings['order_status']['order_status_after_paid'])) {
 						$order->update_status($payos_gateway_settings['order_status']['order_status_after_paid']);
 					}
-					if ($rest_amount > 0) {
+					if ($rest_amount < 0) {
 						$order->add_order_note(__('Order has been overpaid', 'payos'));
 					}
-
 					break;
-				case $rest_amount < 0:
+
+				case $rest_amount > 0:
 					if (isset($payos_gateway_settings['order_status']['order_status_after_underpaid'])) {
 						$order->update_status($payos_gateway_settings['order_status']['order_status_after_underpaid']);
-						$order->add_order_note(__('Order has been cancelled', 'payos'));
+						$order->add_order_note(__('Order has been underpaid', 'payos'));
 					}
 					break;
+
 				default:
 					break;
 			}
+
+			// Save the updated meta data
+			$order->save();
 			$transaction_note = sprintf(
 				/* translators: 1: order code, 2: amount, 3: description, 4: account number, 5: reference */
 				__('<b>Transaction Information:</b> <br> Order Code: %1$s <br> Amount: %2$s <br> Description: %3$s <br> Account Number: %4$s <br> Reference: %5$s', 'payos'),
