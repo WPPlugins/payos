@@ -60,9 +60,14 @@ switch (payos_checkout_data.status) {
         }
         if (eventData.type !== "payment_response") return;
         const responseData = eventData.data;
-        if (responseData?.status === "PAID") {
+        if (responseData && responseData.status === "PAID") {
           window.removeEventListener("beforeunload", beforeUnloadHandler);
           showUI(content, payos_checkout_data.message, payos_checkout_data.icon);
+          if (payos_checkout_data.refresh_when_paid === 'yes') {
+            setInterval(() => {
+              window.location.reload();
+            }, 5000);
+          }
         }
       };
       content.innerHTML = `<iframe id="payos-checkout" src=${paymentLinkDialogUrl} allow="clipboard-read; clipboard-write"></iframe>`;
