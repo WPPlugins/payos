@@ -9,14 +9,14 @@
  * Text Domain: payos
  * Requires Plugins: woocommerce
  * Domain Path: /languages
- * Version: 1.0.7
- * Tested up to: 6.8
+ * Version: 1.0.61
+ * Tested up to: 6.6
  * License: GNU General Public License v3.0
  */
 
 
 defined('ABSPATH') or exit;
-define('PAYOS_GATEWAY_VERSION', '1.0.6');
+define('PAYOS_GATEWAY_VERSION', '1.0.61');
 define('PAYOS_GATEWAY_URL', untrailingslashit(plugins_url(basename(plugin_dir_path(__FILE__)), basename(__FILE__))));
 define('PAYOS_GATEWAY_PATH', untrailingslashit(plugin_dir_path(__FILE__)));
 
