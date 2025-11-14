@@ -785,10 +785,6 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			if ($body['code'] !== self::$PAYOS_SUCCESS) {
 				throw new Exception(strval($body['desc']), intval($body['code']));
 			}
-			if ($is_test_webhook) {
-				echo esc_html__('Webhook delivered successfully', 'payos');
-				die();
-			}
 			$transaction = $body['data'];
 			$order_code = $transaction['orderCode'];
 			$order = wc_get_order($order_code);
@@ -805,6 +801,10 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 					$order->add_order_note(__('Order has been cancelled', 'payos'));
 				}
 				throw new Exception(__('Data not integrity', 'payos'));
+			}
+			if ($is_test_webhook) {
+				echo esc_html__('Webhook delivered successfully', 'payos');
+				die();
 			}
 			// ---------------------------------------------------------
 			// Xu ly du lieu giao dich
