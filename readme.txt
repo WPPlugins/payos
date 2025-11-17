@@ -4,8 +4,8 @@ Contributors: diepmagik, locbt, hungndcasso, khanhnm
 Tags: payos, vietqr, casso, woocommerce, payment
 Requires at least: 4.7
 Tested up to: 6.8
-Stable tag: 1.0.71
-Version: 1.0.71
+Stable tag: 1.0.73
+Version: 1.0.73
 Requires PHP: 7.0
 License: GNU General Public License v3.0
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
