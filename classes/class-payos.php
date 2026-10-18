@@ -424,7 +424,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 						<br>
 						<div class="submit-container">
 							<input type="submit" name="submit" id="submit" class="button-primary" value="' . esc_attr(__('Check connection payOS', 'payos')) . '" />
-							<a id="instructions_link" href="https://payos.vn/docs/huong-dan-su-dung/tao-kenh-thanh-toan/" onclick="window.open(this.href); return false;" onkeypress="window.open(this.href); return false;">' . esc_html(__('Instructions to get Client ID and API Key', 'payos')) . '</a>
+							<a id="instructions_link" href="https://payos.vn/docs/" onclick="window.open(this.href); return false;" onkeypress="window.open(this.href); return false;">' . esc_html(__('Instructions to get Client ID and API Key', 'payos')) . '</a>
 						</div>
 					</td>
 				</tr>
