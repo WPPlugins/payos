@@ -306,3 +306,6 @@ msgstr "Đơn hàng của bạn đã bị hủy."
 #: classes/class-payos.php:700
 msgid "Your order is underpaid."
 msgstr "Đơn hàng của bạn đang thanh toán thiếu."
+
+msgid "VietQR payment via payOS"
+msgstr "Thanh toán VietQR qua cổng payOS"

@@ -84,6 +84,12 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$this->init_settings();
 
 		// Define user set variables.
+		// Shop chưa tự đặt tên (đang dùng tên mặc định cũ hoặc mới): bỏ tên đã lưu để WooCommerce dùng tên mặc định,
+		// dịch theo ngôn ngữ ở mỗi request. Tên mặc định đồng nhất giữa VietQR, Casso Flow, payOS.
+		if (in_array($this->get_option('title'), array('Payment by bank transfer (Scan VietQR)', 'Thanh toán bằng chuyển khoản ngân hàng (quét mã QR)', 'VietQR payment via payOS', 'Thanh toán VietQR qua cổng payOS'), true)) {
+			unset($this->settings['title']);
+			update_option($this->get_option_key(), $this->settings, 'yes');
+		}
 		$this->title        = $this->get_option('title');
 		$this->description  = $this->get_option('description');
 
@@ -273,7 +279,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 				'title'       => __('Title', 'payos'),
 				'type'        => 'text',
 				'description' => __('This controls the title which the user sees during checkout.', 'payos'),
-				'default'     => __('Payment by bank transfer (Scan VietQR)', 'payos'),
+				'default'     => __('VietQR payment via payOS', 'payos'),
 				'desc_tip'    => true,
 			),
 			'description'     => array(

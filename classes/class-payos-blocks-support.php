@@ -77,7 +77,9 @@ final class WC_payOS_Blocks_Support extends AbstractPaymentMethodType
 	 */
 	public function get_payment_method_data()
 	{
-		$title = $this->get_setting('title');
+		// Tên lấy từ gateway (đã chuyển tên mặc định cũ sang tên mới)
+		$gateways = WC()->payment_gateways()->payment_gateways();
+		$title = isset($gateways['payos']) ? $gateways['payos']->title : $this->get_setting('title');
 		$description = $this->get_setting('description');
 
 		return [

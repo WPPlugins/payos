@@ -13,7 +13,7 @@
             name: "payos",
             label: (0, t.createElement)('div', {},
                 (0, t.createElement)(title, null),
-                (0, t.createElement)("img", { src: l()?.logo_url, alt: l()?.title, style: { marginLeft: "10px", height: "1rem" } })
+                (0, t.createElement)("img", { src: l()?.logo_url, alt: l()?.title, style: { marginLeft: "10px", height: "1.5em", width: "auto", verticalAlign: "middle" } })
             ),
             ariaLabel: (0, a.__)("payOS Payment Method", "woocommerce-gateway-payos"), canMakePayment: () => !0,
             content: (0, t.createElement)('div', {},

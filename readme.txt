@@ -1,11 +1,11 @@
 === payOS ===
 Plugin Name: payOS
 Contributors: diepmagik, locbt, hungndcasso, khanhnm
-Tags: payos, vietqr, casso, woocommerce, payment
+Tags: vietqr, woocommerce, payment gateway, cong thanh toan, deeplink
 Requires at least: 4.7
 Tested up to: 6.8
-Stable tag: 1.0.73
-Version: 1.0.73
+Stable tag: 1.0.74
+Version: 1.0.74
 Requires PHP: 7.0
 License: GNU General Public License v3.0
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -96,6 +96,11 @@ Ensure that your WooCommerce order statuses are correctly configured and that th
 
 = 1.0.7 =
 * Update: Update assets.
+
+= 1.0.74 =
+* Update: New default title "Thanh toán VietQR qua cổng payOS", consistent with VietQR and Casso Flow. Stores still using the old default title are updated automatically; custom titles are kept.
+* Update: Larger payOS logo at checkout.
+* Fix: Removed stray screenshot files from the plugin package.
 
 == Upgrade Notice ==
 
