@@ -44,6 +44,13 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	public $webhook_error = '';
 
 	/**
+	 * Khoá webhook đang giữ: array('name' => option_name, 'value' => "thời điểm:mã riêng"), null nếu không giữ.
+	 *
+	 * @var array|null
+	 */
+	private $payos_webhook_lock = null;
+
+	/**
 	 * Constructor for the gateway.
 	 */
 	const PAYOS_URL_MERCHANT_API = "https://api-merchant.payos.vn";
@@ -55,6 +62,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	static private $PAYOS_NOT_FOUND_ORDER_CODE = 101;
 	static private $PAYOS_ORDER_EXIST = 231;
 	static private $PAYOS_WEBHOOK_ENDPOINT = "verify_payos_webhook";
+	static private $PAYOS_WEBHOOK_LOCK_TTL = 300;
 	static public $payos_default_settings = array(
 		'use_payment_gateway'         => 'yes',
 		'client_id' => '',
@@ -170,20 +178,54 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		}
 	}
 
-	function payos_sanitize_recursive($data)
+	/**
+	 * Chuẩn hoá các trường người dùng nhập trên trang cài đặt, dùng chung cho nút "Kiểm tra kết nối payOS"
+	 * và "Lưu thay đổi". Chỉ trả về các trường được phép sửa; trạng thái đơn không hợp lệ giữ giá trị đang lưu.
+	 * Không có tác dụng phụ, gọi nhiều lần vẫn cho cùng kết quả.
+	 *
+	 * @param array $input payos_gateway_settings từ form, đã wp_unslash.
+	 * @return array
+	 */
+	private function payos_normalize_settings($input)
 	{
-		if (is_array($data)) {
-			return array_map(array($this, 'payos_sanitize_recursive'), $data);
-		} else {
-			return sanitize_text_field($data);
+		$text = function ($key, $source) {
+			return isset($source[$key]) && is_scalar($source[$key]) ? sanitize_text_field((string) $source[$key]) : '';
+		};
+
+		// Tối đa 3 ký tự chữ/số, không bắt đầu bằng mã giao dịch ngân hàng (FT, TF, TT, VQR), không phân biệt hoa thường
+		$prefix = substr(preg_replace('/[^a-zA-Z0-9]/', '', $text('transaction_prefix', $input)), 0, 3);
+		foreach (self::$PAYOS_BLACK_LIST_PREFIX as $blocked) {
+			if (0 === stripos($prefix, $blocked)) {
+				$prefix = self::$payos_default_settings['transaction_prefix'];
+				break;
+			}
 		}
+
+		$posted_status = isset($input['order_status']) && is_array($input['order_status']) ? $input['order_status'] : array();
+		$order_status  = array();
+		foreach (array(
+			'order_status_after_paid'      => $this->payos_get_order_statuses_after_paid(),
+			'order_status_after_underpaid' => $this->payos_get_order_statuses_after_underpaid(),
+			'order_status_after_failed'    => $this->payos_get_order_statuses_after_failed(),
+		) as $key => $choices) {
+			$value              = $text($key, $posted_status);
+			$order_status[$key] = isset($choices[$value]) ? $value : ($this->payos_gateway_settings['order_status'][$key] ?? self::$payos_default_settings['order_status'][$key]);
+		}
+
+		return array(
+			'client_id'                       => $text('client_id', $input),
+			'api_key'                         => $text('api_key', $input),
+			'checksum_key'                    => $text('checksum_key', $input),
+			'transaction_prefix'              => $prefix,
+			'order_status'                    => $order_status,
+			'refresh_upon_successful_payment' => 'yes' === $text('refresh_upon_successful_payment', $input) ? 'yes' : 'no',
+		);
 	}
 
 	public function payos_save_settings_and_webhook()
 	{
 		if (is_array($_POST['payos_gateway_settings'])) {
-			// Sanitize each field in the payos_gateway_settings array
-			$sanitized_settings = $this->payos_sanitize_recursive(wp_unslash($_POST['payos_gateway_settings']));
+			$sanitized_settings = $this->payos_normalize_settings(wp_unslash($_POST['payos_gateway_settings']));
 
 			$create_webhook = $this->payos_create_webhook($sanitized_settings);
 			if ($create_webhook) {
@@ -221,10 +263,11 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			$this->payos_gateway_settings['gateway_info'] = $gateway_info;
 		} else {
 			$this->payos_gateway_settings = array_merge($this->payos_gateway_settings, $gateway_settings);
-			$this->payos_gateway_settings['gateway_info']['account_name'] = $gateway_info['data']['accountName'];
-			$this->payos_gateway_settings['gateway_info']['account_number'] = $gateway_info['data']['accountNumber'];
-			$this->payos_gateway_settings['gateway_info']['name'] = $gateway_info['data']['name'];
-			$this->payos_gateway_settings['gateway_info']['bank_name'] = $gateway_info['data']['shortName'];
+			// Thông tin kênh do payOS trả về: vẫn làm sạch trước khi lưu
+			$channel = isset($gateway_info['data']) && is_array($gateway_info['data']) ? $gateway_info['data'] : array();
+			foreach (array('account_name' => 'accountName', 'account_number' => 'accountNumber', 'name' => 'name', 'bank_name' => 'shortName') as $key => $field) {
+				$this->payos_gateway_settings['gateway_info'][$key] = isset($channel[$field]) && is_scalar($channel[$field]) ? sanitize_text_field((string) $channel[$field]) : '';
+			}
 		}
 		$this->payos_gateway_settings['link_webhook'] = $webhook_status;
 		update_option("payos_gateway_settings", $this->payos_gateway_settings);
@@ -243,49 +286,18 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		if (!current_user_can('manage_woocommerce')) {
 			return;
 		}
-		if (isset($_REQUEST['payos_gateway_settings']) && is_array($_REQUEST['payos_gateway_settings'])) {
-			// Sanitize each field
-			$client_id = isset($_REQUEST['payos_gateway_settings']['client_id']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['client_id']) : '';
-			$api_key = isset($_REQUEST['payos_gateway_settings']['api_key']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['api_key']) : '';
-			$checksum_key = isset($_REQUEST['payos_gateway_settings']['checksum_key']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['checksum_key']) : '';
-			$transaction_prefix = isset($_REQUEST['payos_gateway_settings']['transaction_prefix']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['transaction_prefix']) : '';
-			$refresh_upon_successful_payment = isset($_REQUEST['payos_gateway_settings']['refresh_upon_successful_payment']) && 'yes' === $_REQUEST['payos_gateway_settings']['refresh_upon_successful_payment'] ? 'yes' : 'no';
+		if (isset($_POST['payos_gateway_settings']) && is_array($_POST['payos_gateway_settings'])) {
+			$settings = $this->payos_normalize_settings(wp_unslash($_POST['payos_gateway_settings']));
 
-			if (
-				$client_id != $this->payos_gateway_settings['client_id']
-				|| $api_key != $this->payos_gateway_settings['api_key']
-				|| $checksum_key != $this->payos_gateway_settings['checksum_key']
-			) {
-				$_REQUEST['payos_gateway_settings']['link_webhook'] = 'no';
-			}
+			// Đổi khoá thì phải kiểm tra kết nối lại; trạng thái kết nối lấy từ cấu hình đang lưu, không lấy từ form
+			$keys_changed = $settings['client_id'] !== $this->payos_gateway_settings['client_id']
+				|| $settings['api_key'] !== $this->payos_gateway_settings['api_key']
+				|| $settings['checksum_key'] !== $this->payos_gateway_settings['checksum_key'];
+			$settings['link_webhook'] = $keys_changed ? 'no' : $this->payos_gateway_settings['link_webhook'];
 
-			// Sanitize and validate transaction prefix
-			$transaction_prefix = preg_replace('/[^a-zA-Z0-9]/', '', $transaction_prefix);
-
-			if (strlen($transaction_prefix) > 3) {
-				$transaction_prefix = substr($transaction_prefix, 0, 3);
-			}
-
-			if (in_array($transaction_prefix, self::$PAYOS_BLACK_LIST_PREFIX)) {
-				$transaction_prefix = self::$payos_default_settings["transaction_prefix"];
-			}
-
-			// Update sanitized transaction prefix
-			$_REQUEST['payos_gateway_settings']['transaction_prefix'] = $transaction_prefix;
-
-			// Update sanitized order status
-			$sanitized_order_status = $this->payos_sanitize_recursive($_REQUEST['payos_gateway_settings']['order_status']);
-
-			// Update the option with sanitized data (giữ các trường không có trên form, vd. thông tin kênh thanh toán)
-			update_option('payos_gateway_settings', array_merge($this->payos_gateway_settings, array(
-				'client_id' => $client_id,
-				'api_key' => $api_key,
-				'checksum_key' => $checksum_key,
-				'transaction_prefix' => $transaction_prefix,
-				'order_status' => $sanitized_order_status,
-				'link_webhook' => isset($_REQUEST['payos_gateway_settings']['link_webhook']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['link_webhook']) : 'no',
-				'refresh_upon_successful_payment' => $refresh_upon_successful_payment
-			)));
+			// Giữ các trường không có trên form, vd. thông tin kênh thanh toán
+			$this->payos_gateway_settings = array_merge($this->payos_gateway_settings, $settings);
+			update_option('payos_gateway_settings', $this->payos_gateway_settings);
 		}
 	}
 
@@ -545,7 +557,6 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 							<a href="https://payos.vn/docs/" target="_blank" rel="noopener"><?php esc_html_e('Instructions to get Client ID and API Key', 'payos'); ?></a>
 						</p>
 					</details>
-					<input type="hidden" name="payos_gateway_settings[link_webhook]" value="<?php echo esc_attr($settings['link_webhook']); ?>">
 				</div>
 			</td>
 		</tr>
@@ -866,6 +877,10 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 				die();
 			}
 			$transaction = $body['data'];
+			// Chưa có Checksum Key (chưa kết nối hoặc cấu hình bị xoá): ai cũng ký được bằng khoá rỗng, không xử lý
+			if ('' === (string) $this->payos_gateway_settings['checksum_key']) {
+				throw new Exception(__('payOS has not been set up yet!', 'payos'));
+			}
 			// --------------Xac thuc du lieu webhook-------------------
 			// Chữ ký sai: không đụng tới đơn hàng (trước đây đơn bị chuyển sang thất bại, ai cũng huỷ được đơn)
 			$signature = $this->create_signature($transaction);
@@ -873,7 +888,14 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 				throw new Exception(__('Data not integrity', 'payos'));
 			}
 			// ---------------------------------------------------------
-			$order_code = $transaction['orderCode'] ?? 0;
+			$order_code = absint($transaction['orderCode'] ?? 0);
+			// Hai webhook cùng đơn chạy song song sẽ cùng đọc số tiền và mã giao dịch cũ: chỉ một request xử lý,
+			// request kia nhận 409 để bên gửi gửi lại sau
+			if (!$this->payos_lock_order($order_code)) {
+				status_header(409);
+				echo wp_json_encode(array('code' => 409, 'message' => 'Order is being processed'));
+				die();
+			}
 			$order = wc_get_order($order_code);
 			if (!$order || $this->id !== $order->get_payment_method()) {
 				/* translators: %d: order code */
@@ -885,6 +907,12 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			$processed = array_filter((array) $order->get_meta('_wc_order_payos_references', true));
 			if ('' !== $reference && in_array($reference, $processed, true)) {
 				echo esc_html__('Webhook delivered successfully', 'payos');
+				die();
+			}
+			// Request này chạy quá TTL và request khác đã lấy khoá: không ghi vào đơn, để bên gửi gửi lại
+			if (!$this->payos_renew_order_lock()) {
+				status_header(409);
+				echo wp_json_encode(array('code' => 409, 'message' => 'Order is being processed'));
 				die();
 			}
 			if ('' !== $reference) {
@@ -944,6 +972,78 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			echo wp_json_encode($response);
 			die();
 		}
+	}
+
+	/**
+	 * Khoá xử lý webhook theo đơn hàng, lưu trong wp_options với giá trị "thời điểm:mã riêng" của request giữ khoá.
+	 * INSERT IGNORE là thao tác nguyên tử (add_option thì không: nó dùng ON DUPLICATE KEY UPDATE nên hai request
+	 * cùng "thêm" được). Khoá cũ hơn PAYOS_WEBHOOK_LOCK_TTL giây (request chết giữa chừng) được lấy lại bằng UPDATE
+	 * có điều kiện. Khi request kết thúc chỉ xoá khoá nếu vẫn là khoá của mình.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return bool true nếu request này giữ khoá.
+	 */
+	private function payos_lock_order($order_id)
+	{
+		global $wpdb;
+		$name  = 'payos_webhook_lock_' . $order_id;
+		$value = time() . ':' . wp_generate_uuid4();
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- khoá cần thao tác nguyên tử, không dùng cache
+		$locked = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value));
+		if (!$locked) {
+			$current = (string) $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name));
+			if (time() - (int) $current < self::$PAYOS_WEBHOOK_LOCK_TTL) {
+				return false;
+			}
+			$locked = $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $name, $current));
+			if (!$locked) {
+				return false;
+			}
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery
+		$this->payos_webhook_lock = array('name' => $name, 'value' => $value);
+		register_shutdown_function(function () {
+			$this->payos_unlock_order();
+		});
+		return true;
+	}
+
+	/**
+	 * Gia hạn khoá ngay trước khi ghi vào đơn. Trả về false nếu request này chạy quá TTL và request khác
+	 * đã lấy khoá: khi đó không được ghi gì vào đơn. Mỗi lần gia hạn dùng mã mới để UPDATE luôn đổi giá trị
+	 * (MySQL không đếm dòng có giá trị không đổi).
+	 *
+	 * @return bool
+	 */
+	private function payos_renew_order_lock()
+	{
+		global $wpdb;
+		if (!$this->payos_webhook_lock) {
+			return false;
+		}
+		$value = time() . ':' . wp_generate_uuid4();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- so sánh rồi ghi nguyên tử
+		$renewed = $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $this->payos_webhook_lock['name'], $this->payos_webhook_lock['value']));
+		if (!$renewed) {
+			$this->payos_webhook_lock = null;
+			return false;
+		}
+		$this->payos_webhook_lock['value'] = $value;
+		return true;
+	}
+
+	/**
+	 * Xoá khoá khi request kết thúc, chỉ khi khoá vẫn thuộc request này (không xoá khoá của request đã lấy lại).
+	 */
+	private function payos_unlock_order()
+	{
+		global $wpdb;
+		if (!$this->payos_webhook_lock) {
+			return;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- chỉ xoá đúng khoá của mình
+		$wpdb->delete($wpdb->options, array('option_name' => $this->payos_webhook_lock['name'], 'option_value' => $this->payos_webhook_lock['value']));
+		$this->payos_webhook_lock = null;
 	}
 
 	public function payos_payment_page($order_id)
@@ -1021,7 +1121,10 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			}
 			if (is_array($value)) {
 				$value_sorted_ele_obj = array_map(function ($ele) {
-					ksort($ele);
+					// mảng giá trị đơn (dữ liệu không đúng định dạng): ksort() trên chuỗi gây lỗi Fatal
+					if (is_array($ele)) {
+						ksort($ele);
+					}
 					return $ele;
 				}, $value);
 				$value = wp_json_encode($value_sorted_ele_obj, JSON_UNESCAPED_UNICODE);
