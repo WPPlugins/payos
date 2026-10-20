@@ -4,8 +4,8 @@ Tags: vietqr, woocommerce, payment gateway, cong thanh toan, deeplink
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.75
-Version: 1.0.75
+Stable tag: 1.0.76
+Version: 1.0.76
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -121,6 +121,12 @@ Khi dùng plugin, bạn đồng ý với [Thoả thuận sử dụng dịch vụ
 7. Trang cài đặt: kết nối kênh thanh toán payOS, tiền tố nội dung, trạng thái đơn hàng
 
 == Changelog ==
+
+= 1.0.76 =
+* Tăng cường bảo mật khi lưu cài đặt và xử lý thông báo thanh toán
+* Trang cài đặt mới: trạng thái kết nối, thông tin kênh thanh toán và webhook URL hiển thị sẵn, hướng dẫn kết nối từng bước
+* Báo rõ lý do khi kết nối payOS chưa thành công
+* Trang quản trị nhẹ hơn
 
 = 1.0.75 =
 * Trang plugin mới bằng tiếng Việt: icon, banner, ảnh chụp màn hình

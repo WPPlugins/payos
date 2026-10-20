@@ -1,75 +1,50 @@
-jQuery(document).ready(function () {
-  jQuery("#payos_bank_selector2").select2({
-    templateResult: formatOptions
-  });
-});
-
-function formatOptions(state) {
-  if (!state.id) {
-    return state.text;
+/**
+ * Trang cài đặt payOS: hiện/ẩn khoá, sao chép webhook URL.
+ */
+function payosToggleKey(inputId, buttonId) {
+  var input = document.getElementById(inputId);
+  var button = document.getElementById(buttonId);
+  if (!input || !button) {
+    return;
   }
-  var $state = jQuery(
-    `<span ><img style="vertical-align: middle;" src="` + state.title + `"  width="80px"/> ` + state.text + `</span>`
-  );
-  return $state;
-}
-function showDetailGateway() {
-  var dots = document.getElementById("payos_gateway_info");
-  var button = document.getElementById("payos_info_button");
-
-  if (!dots) return;
-  if (dots.style.display === "none") {
-    dots.style.display = "block";
-    button.innerHTML = payos_data.show_less;
-  } else {
-    dots.style.display = "none";
-    button.innerHTML = payos_data.connect_status;
-  }
+  var show = input.type === "password";
+  input.type = show ? "text" : "password";
+  button.value = show ? payos_data.hide : payos_data.show;
 }
 
 function showClientId() {
-  var clientId = document.getElementById("payos_client_id");
-  var showClientIdBtn = document.getElementById("show_client_id");
-  if (clientId.type === "password") {
-    clientId.type = "text";
-    showClientIdBtn.value = payos_data.hide;
-  } else {
-    clientId.type = "password";
-    showClientIdBtn.value = payos_data.show;
-  }
+  payosToggleKey("payos_client_id", "show_client_id");
 }
 
 function showApiKey() {
-  var apiKey = document.getElementById("payos_api_key");
-  var showApiKeyBtn = document.getElementById("show_api_key");
-  if (apiKey.type === "password") {
-    apiKey.type = "text";
-    showApiKeyBtn.value = payos_data.hide;
-  } else {
-    apiKey.type = "password";
-    showApiKeyBtn.value = payos_data.show;
-  }
+  payosToggleKey("payos_api_key", "show_api_key");
 }
 
 function showChecksumKey() {
-  var checksumKey = document.getElementById("payos_checksum_key");
-  var showChecksumKeyBtn = document.getElementById("show_checksum_key");
-  if (checksumKey.type === "password") {
-    checksumKey.type = "text";
-    showChecksumKeyBtn.value = payos_data.hide;
-  } else {
-    checksumKey.type = "password";
-    showChecksumKeyBtn.value = payos_data.show;
-  }
+  payosToggleKey("payos_checksum_key", "show_checksum_key");
 }
 
-function togglePayOSSetting(event) {
-  event.preventDefault();
-  var payOSGatewayGroup = document.getElementById("payos_gateway_settings_group");
-  if (payOSGatewayGroup.style.display == "none") {
-    payOSGatewayGroup.style.display = "table-row-group";
+document.addEventListener("click", function (event) {
+  var button = event.target.closest ? event.target.closest("[data-payos-copy]") : null;
+  if (!button) {
+    return;
   }
-  else {
-    payOSGatewayGroup.style.display = "none";
+  var input = document.getElementById(button.getAttribute("data-payos-copy"));
+  if (!input) {
+    return;
   }
-}
+  var label = button.textContent;
+  var done = function () {
+    button.textContent = button.getAttribute("data-copied") || label;
+    setTimeout(function () {
+      button.textContent = label;
+    }, 1500);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(input.value).then(done);
+  } else {
+    input.select();
+    document.execCommand("copy");
+    done();
+  }
+});

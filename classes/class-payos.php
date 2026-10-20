@@ -37,6 +37,13 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	public $instructions;
 
 	/**
+	 * Lý do tạo webhook thất bại gần nhất (hiển thị cho admin).
+	 *
+	 * @var string
+	 */
+	public $webhook_error = '';
+
+	/**
 	 * Constructor for the gateway.
 	 */
 	const PAYOS_URL_MERCHANT_API = "https://api-merchant.payos.vn";
@@ -96,7 +103,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		// payOS account fields shown on the thanks page and in emails.
 		$this->payos_gateway_settings = $this->payos_get_gateway_settings();
 
-		if (isset($_REQUEST['payos_gateway_settings']) && isset($_REQUEST['submit'])) {
+		// Nút "Kiểm tra kết nối payOS" trên trang cài đặt: chỉ admin, kèm nonce của form
+		if (isset($_POST['payos_gateway_settings']) && (isset($_POST['payos_check_connection']) || isset($_POST['submit'])) && $this->payos_can_save_settings()) {
 			$this->payos_save_settings_and_webhook();
 		}
 
@@ -116,6 +124,22 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		// Custom checkout ui
 		add_shortcode('payos_checkout', array($this, 'payos_checkout_shortcode'));
 		add_action('admin_enqueue_scripts', array($this, 'payos_enqueue_admin_script'));
+	}
+
+	/**
+	 * Lưu cài đặt chỉ từ trang WooCommerce > Cài đặt > Thanh toán > payOS, người dùng có quyền quản lý WooCommerce
+	 * và nonce payos_save_settings hợp lệ (form cài đặt có sẵn trường payos_nonce).
+	 */
+	private function payos_can_save_settings()
+	{
+		if (!is_admin() || wp_doing_ajax() || !current_user_can('manage_woocommerce')) {
+			return false;
+		}
+		if (!isset($_GET['page'], $_GET['section']) || 'wc-settings' !== $_GET['page'] || $this->id !== $_GET['section']) {
+			return false;
+		}
+		$nonce = isset($_POST['payos_nonce']) ? sanitize_text_field(wp_unslash($_POST['payos_nonce'])) : '';
+		return (bool) wp_verify_nonce($nonce, 'payos_save_settings');
 	}
 
 	public function payos_notice_checkout()
@@ -157,9 +181,9 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 
 	public function payos_save_settings_and_webhook()
 	{
-		if (is_array($_REQUEST['payos_gateway_settings'])) {
+		if (is_array($_POST['payos_gateway_settings'])) {
 			// Sanitize each field in the payos_gateway_settings array
-			$sanitized_settings = $this->payos_sanitize_recursive($_REQUEST['payos_gateway_settings']);
+			$sanitized_settings = $this->payos_sanitize_recursive(wp_unslash($_POST['payos_gateway_settings']));
 
 			$create_webhook = $this->payos_create_webhook($sanitized_settings);
 			if ($create_webhook) {
@@ -175,7 +199,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 				$this->message =
 					'<div class="error notice"><p><strong>' .
 					esc_html__('Webhook creation failed', 'payos') .
-					'</p></strong></div>';
+					'</strong>' . ($this->webhook_error ? '<br>' . esc_html($this->webhook_error) : '') . '</p></div>';
 			}
 			// Message for use
 			$this->message .=
@@ -215,13 +239,17 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 
 	public function payos_save_settings_and_reset_webhook()
 	{
+		// WooCommerce đã kiểm tra nonce trước khi gọi hook woocommerce_update_options_payment_gateways_payos
+		if (!current_user_can('manage_woocommerce')) {
+			return;
+		}
 		if (isset($_REQUEST['payos_gateway_settings']) && is_array($_REQUEST['payos_gateway_settings'])) {
 			// Sanitize each field
 			$client_id = isset($_REQUEST['payos_gateway_settings']['client_id']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['client_id']) : '';
 			$api_key = isset($_REQUEST['payos_gateway_settings']['api_key']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['api_key']) : '';
 			$checksum_key = isset($_REQUEST['payos_gateway_settings']['checksum_key']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['checksum_key']) : '';
 			$transaction_prefix = isset($_REQUEST['payos_gateway_settings']['transaction_prefix']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['transaction_prefix']) : '';
-			$refresh_upon_successful_payment = isset($_REQUEST['payos_gateway_settings']['refresh_upon_successful_payment']) ? $_REQUEST['payos_gateway_settings']['refresh_upon_successful_payment'] : 'no';
+			$refresh_upon_successful_payment = isset($_REQUEST['payos_gateway_settings']['refresh_upon_successful_payment']) && 'yes' === $_REQUEST['payos_gateway_settings']['refresh_upon_successful_payment'] ? 'yes' : 'no';
 
 			if (
 				$client_id != $this->payos_gateway_settings['client_id']
@@ -248,17 +276,16 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			// Update sanitized order status
 			$sanitized_order_status = $this->payos_sanitize_recursive($_REQUEST['payos_gateway_settings']['order_status']);
 
-			// Update the option with sanitized data
-			update_option('payos_gateway_settings', array(
+			// Update the option with sanitized data (giữ các trường không có trên form, vd. thông tin kênh thanh toán)
+			update_option('payos_gateway_settings', array_merge($this->payos_gateway_settings, array(
 				'client_id' => $client_id,
 				'api_key' => $api_key,
 				'checksum_key' => $checksum_key,
 				'transaction_prefix' => $transaction_prefix,
 				'order_status' => $sanitized_order_status,
-				'order_status' => $sanitized_order_status,
 				'link_webhook' => isset($_REQUEST['payos_gateway_settings']['link_webhook']) ? sanitize_text_field($_REQUEST['payos_gateway_settings']['link_webhook']) : 'no',
 				'refresh_upon_successful_payment' => $refresh_upon_successful_payment
-			));
+			)));
 		}
 	}
 
@@ -297,8 +324,11 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 
 	public function payos_enqueue_admin_script()
 	{
-		wp_enqueue_script('payos-select2-script', PAYOS_GATEWAY_URL . '/assets/js/select2.min.js', array(), false, true);
-		wp_register_script('payos-admin-script', PAYOS_GATEWAY_URL . '/assets/js/payos-admin.js', array('jquery'), false, true);
+		// chỉ trang WooCommerce > Cài đặt > Thanh toán > payOS (CSS cũ ghi đè #submit của mọi trang quản trị)
+		if (!isset($_GET['page'], $_GET['section']) || 'wc-settings' !== $_GET['page'] || $this->id !== $_GET['section']) {
+			return;
+		}
+		wp_register_script('payos-admin-script', PAYOS_GATEWAY_URL . '/assets/js/payos-admin.js', array(), PAYOS_GATEWAY_VERSION, true);
 		$payos_admin_data = array(
 			'show_less' => __('Show less', 'payos'),
 			'connect_status' => $this->payos_gateway_settings['link_webhook'] == 'no' ? __('No Connection', 'payos') : __('Connected', 'payos'),
@@ -307,16 +337,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		);
 		wp_localize_script('payos-admin-script', 'payos_data', $payos_admin_data);
 		wp_enqueue_script('payos-admin-script');
-		wp_enqueue_style('payos-select2-styles', PAYOS_GATEWAY_URL . '/assets/css/select2.min.css', array(), false, 'all');
-		wp_enqueue_style('payos-custom-styles', PAYOS_GATEWAY_URL . '/assets/css/payos-admin.css', array(), false, 'all');
-		// Verify the media type because when load use admin_enqueue_scripts, it set media to '1'
-		global $wp_styles;
-		if (isset($wp_styles->registered['payos-select2-styles']) && $wp_styles->registered['payos-select2-styles']->args !== 'all') {
-			$wp_styles->registered['payos-select2-styles']->args = 'all';
-		}
-		if (isset($wp_styles->registered['payos-custom-styles']) && $wp_styles->registered['payos-custom-styles']->args !== 'all') {
-			$wp_styles->registered['payos-custom-styles']->args = 'all';
-		}
+		wp_enqueue_style('payos-custom-styles', PAYOS_GATEWAY_URL . '/assets/css/payos-admin.css', array(), PAYOS_GATEWAY_VERSION, 'all');
 	}
 	/**
 	 * Generate account details html.
@@ -375,60 +396,8 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		<input type="hidden" id="payos_nonce" name="payos_nonce" value="' . esc_attr(wp_create_nonce('payos_save_settings')) . '">', $allowed_html_tags);
 		if ($this->payos_gateway_settings['use_payment_gateway'] == 'yes') {
 
+			$this->payos_connection_html();
 			$payment_gateway_config = '
-			<tr>
-				<th scope="row">' . esc_html(__('Connection Information', 'payos')) . '</th>
-				<td class="forminp" id="payos_gateway_settings">
-					<button id="payos_info_button" onclick="showDetailGateway()" type="button" class="' . ($this->payos_gateway_settings['link_webhook'] == 'no' ? 'no-connection' : 'connected') . '">';
-
-			if ($this->payos_gateway_settings['link_webhook'] == 'no') {
-				$payment_gateway_config .= esc_html(__('No Connection', 'payos')) . '</button>';
-			} else {
-				$payment_gateway_config .= esc_html(__('Connected', 'payos')) . '</button>
-					<div id="payos_gateway_info">
-						<ul>
-							<li><b>' . esc_html(__('Gateway name', 'payos')) . ': </b>' . esc_html($this->payos_gateway_settings['gateway_info']['name']) . '</li>
-							<li><b>' . esc_html(__('Account number', 'payos')) . ': </b>' . esc_html($this->payos_gateway_settings['gateway_info']['account_number']) . '</li>
-							<li><b>' . esc_html(__('Account name', 'payos')) . ': </b>' . esc_html($this->payos_gateway_settings['gateway_info']['account_name']) . '</li>    
-							<li><b>' . esc_html(__('Bank', 'payos')) . ': </b>' . esc_html($this->payos_gateway_settings['gateway_info']['bank_name']) . '</li>    
-						</ul>
-					</div>';
-			}
-
-			$payment_gateway_config .= '
-					<input type="text" name="payos_gateway_settings[link_webhook]" value="' . esc_attr($this->payos_gateway_settings['link_webhook']) . '" />
-					<br>
-					<button id="toggle_payos_gateway_settings" onClick="togglePayOSSetting(event)">' . esc_html(__('Enter information of payOS', 'payos')) . '</button>
-				</td>
-			</tr>
-			<tbody id="payos_gateway_settings_group">
-				<tr valign="top">
-					<th scope="row" class="titledesc">' . esc_html(__('Client ID', 'payos')) . ':</th>
-					<td class="forminp" id="payos_gateway_settings">
-						<input type="password" value="' . esc_attr($this->payos_gateway_settings['client_id']) . '" name="payos_gateway_settings[client_id]" id="payos_client_id" />
-						<input id="show_client_id" onclick="showClientId()" type="button" class="button-show" value="' . esc_attr(__('Show', 'payos')) . '" />
-					</td>
-				</tr>
-				<tr valign="top">
-					<th scope="row" class="titledesc">' . esc_html(__('API Key', 'payos')) . ':</th>
-					<td class="forminp" id="payos_gateway_settings">
-						<input type="password" value="' . esc_attr($this->payos_gateway_settings['api_key']) . '" name="payos_gateway_settings[api_key]" id="payos_api_key" />
-						<input id="show_api_key" onclick="showApiKey()" type="button" class="button-show" value="' . esc_attr(__('Show', 'payos')) . '" />
-					</td>
-				</tr>
-				<tr valign="top">
-					<th scope="row" class="titledesc">' . esc_html(__('Checksum Key', 'payos')) . ':</th>
-					<td class="forminp" id="payos_gateway_settings">
-						<input type="password" value="' . esc_attr($this->payos_gateway_settings['checksum_key']) . '" name="payos_gateway_settings[checksum_key]" id="payos_checksum_key" />
-						<input id="show_checksum_key" onclick="showChecksumKey()" type="button" class="button-show" value="' . esc_attr(__('Show', 'payos')) . '" />
-						<br>
-						<div class="submit-container">
-							<input type="submit" name="submit" id="submit" class="button-primary" value="' . esc_attr(__('Check connection payOS', 'payos')) . '" />
-							<a id="instructions_link" href="https://payos.vn/docs/" onclick="window.open(this.href); return false;" onkeypress="window.open(this.href); return false;">' . esc_html(__('Instructions to get Client ID and API Key', 'payos')) . '</a>
-						</div>
-					</td>
-				</tr>
-			</tbody>
 			<tr>
 				<th scope="row">' . esc_html(__('Prefix:', 'payos')) . '</th>
 				<td id="payos_gateway_settings">
@@ -485,6 +454,102 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			echo wp_kses($payment_gateway_config, $allowed_html_tags);
 		}
 		return ob_get_clean();
+	}
+
+	/**
+	 * Phần kết nối kênh thanh toán payOS trong trang cài đặt: trạng thái, webhook URL (chỉ đọc),
+	 * Client ID / API Key / Checksum Key và nút kiểm tra kết nối.
+	 */
+	private function payos_connection_html()
+	{
+		$settings    = $this->payos_gateway_settings;
+		$connected   = 'yes' === $settings['link_webhook'];
+		$info        = wp_parse_args((array) $settings['gateway_info'], self::$payos_default_settings['gateway_info']);
+		$webhook_url = self::get_webhook_url();
+		$is_local    = self::payos_is_local_url($webhook_url);
+		$keys        = array(
+			'client_id'    => array(__('Client ID', 'payos'), 'payos_client_id', 'show_client_id', 'showClientId()'),
+			'api_key'      => array(__('API Key', 'payos'), 'payos_api_key', 'show_api_key', 'showApiKey()'),
+			'checksum_key' => array(__('Checksum Key', 'payos'), 'payos_checksum_key', 'show_checksum_key', 'showChecksumKey()'),
+		);
+		?>
+		<tr valign="top">
+			<th scope="row" class="titledesc"><?php esc_html_e('payOS connection', 'payos'); ?></th>
+			<td class="forminp">
+				<div class="payos-connect">
+					<div class="payos-connect__status payos-connect__status--<?php echo $connected ? 'on' : 'off'; ?>">
+						<span class="payos-connect__badge"><?php $connected ? esc_html_e('Connected', 'payos') : esc_html_e('Not connected', 'payos'); ?></span>
+						<?php if ($connected) : ?>
+							<dl class="payos-connect__info">
+								<?php
+								foreach (array(
+									__('Payment channel', 'payos') => $info['name'],
+									__('Bank', 'payos')            => $info['bank_name'],
+									__('Account number', 'payos')  => $info['account_number'],
+									__('Account name', 'payos')    => $info['account_name'],
+								) as $label => $value) :
+									if ('' === (string) $value) {
+										continue;
+									}
+									?>
+									<div><dt><?php echo esc_html($label); ?></dt><dd><?php echo esc_html($value); ?></dd></div>
+								<?php endforeach; ?>
+							</dl>
+						<?php else : ?>
+							<p><?php esc_html_e('Connect your payOS payment channel to show a QR code for every order and confirm payments automatically.', 'payos'); ?></p>
+						<?php endif; ?>
+					</div>
+
+					<div class="payos-connect__field">
+						<label for="payos_webhook_url"><?php esc_html_e('Webhook URL', 'payos'); ?></label>
+						<div class="payos-connect__copy">
+							<input type="text" id="payos_webhook_url" class="large-text code" value="<?php echo esc_attr($webhook_url); ?>" readonly onfocus="this.select()">
+							<button type="button" class="button" data-payos-copy="payos_webhook_url" data-copied="<?php esc_attr_e('Copied', 'payos'); ?>"><?php esc_html_e('Copy', 'payos'); ?></button>
+						</div>
+						<p class="description"><?php esc_html_e('payOS sends payment notifications to this address. It is registered with payOS automatically when you click "Check connection payOS", you do not need to enter it on my.payos.vn.', 'payos'); ?></p>
+						<?php if ($is_local) : ?>
+							<div class="notice notice-warning inline payos-connect__warning">
+								<p>
+									<?php
+									/* translators: %s: webhook URL */
+									echo esc_html(sprintf(__('payOS needs to reach your website over the Internet to send payment notifications, but the webhook URL %s is a local address (localhost or LAN). Connect payOS from the public domain of your website. When testing on your computer, open the site through a tunnel (for example Cloudflare Tunnel or ngrok) and connect again.', 'payos'), $webhook_url));
+									?>
+								</p>
+							</div>
+						<?php endif; ?>
+					</div>
+
+					<details class="payos-connect__keys"<?php echo $connected ? '' : ' open'; ?>>
+						<summary><?php $connected ? esc_html_e('Change payment channel', 'payos') : esc_html_e('Enter connection details', 'payos'); ?></summary>
+						<ol class="payos-connect__steps">
+							<li>
+								<?php
+								/* translators: %s: link my.payos.vn */
+								printf(esc_html__('Sign in to %s, open "Payment channels" and create or choose a channel.', 'payos'), '<a href="https://my.payos.vn" target="_blank" rel="noopener">my.payos.vn</a>');
+								?>
+							</li>
+							<li><?php esc_html_e('Copy the Client ID, API Key and Checksum Key of the channel into the fields below.', 'payos'); ?></li>
+							<li><?php esc_html_e('Click "Check connection payOS". The status turns to "Connected" when everything is set up.', 'payos'); ?></li>
+						</ol>
+						<?php foreach ($keys as $key => $field) : ?>
+							<div class="payos-connect__field">
+								<label for="<?php echo esc_attr($field[1]); ?>"><?php echo esc_html($field[0]); ?></label>
+								<div class="payos-connect__copy">
+									<input type="password" class="large-text code" autocomplete="off" spellcheck="false" value="<?php echo esc_attr($settings[$key]); ?>" name="payos_gateway_settings[<?php echo esc_attr($key); ?>]" id="<?php echo esc_attr($field[1]); ?>">
+									<input type="button" class="button" id="<?php echo esc_attr($field[2]); ?>" onclick="<?php echo esc_attr($field[3]); ?>" value="<?php esc_attr_e('Show', 'payos'); ?>">
+								</div>
+							</div>
+						<?php endforeach; ?>
+						<p class="payos-connect__actions">
+							<input type="submit" name="payos_check_connection" id="payos_check_connection" class="button button-primary" value="<?php esc_attr_e('Check connection payOS', 'payos'); ?>">
+							<a href="https://payos.vn/docs/" target="_blank" rel="noopener"><?php esc_html_e('Instructions to get Client ID and API Key', 'payos'); ?></a>
+						</p>
+					</details>
+					<input type="hidden" name="payos_gateway_settings[link_webhook]" value="<?php echo esc_attr($settings['link_webhook']); ?>">
+				</div>
+			</td>
+		</tr>
+		<?php
 	}
 
 	public function payos_checkout_shortcode($attributes)
@@ -786,7 +851,12 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$logger = wc_get_logger();
 		$txtBody = file_get_contents('php://input');
 		$body = json_decode(str_replace('\\', '\\\\', $txtBody), true);
-		$is_test_webhook = $body['desc'] == 'Giao dich thu nghiem' || $body['data']['description'] == 'VQRIO123' || $body['data']['reference'] == 'MA_GIAO_DICH_THU_NGHIEM';
+		if (!is_array($body) || !isset($body['code'], $body['data']) || !is_array($body['data'])) {
+			status_header(400);
+			echo wp_json_encode(array('code' => 400, 'message' => 'Invalid webhook body'));
+			die();
+		}
+		$is_test_webhook = ($body['desc'] ?? '') == 'Giao dich thu nghiem' || ($body['data']['description'] ?? '') == 'VQRIO123' || ($body['data']['reference'] ?? '') == 'MA_GIAO_DICH_THU_NGHIEM';
 		try {
 			if ($body['code'] !== self::$PAYOS_SUCCESS) {
 				throw new Exception(strval($body['desc']), intval($body['code']));
@@ -796,23 +866,31 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 				die();
 			}
 			$transaction = $body['data'];
-			$order_code = $transaction['orderCode'];
+			// --------------Xac thuc du lieu webhook-------------------
+			// Chữ ký sai: không đụng tới đơn hàng (trước đây đơn bị chuyển sang thất bại, ai cũng huỷ được đơn)
+			$signature = $this->create_signature($transaction);
+			if (empty($body['signature']) || !is_string($body['signature']) || !hash_equals($signature, $body['signature'])) {
+				throw new Exception(__('Data not integrity', 'payos'));
+			}
+			// ---------------------------------------------------------
+			$order_code = $transaction['orderCode'] ?? 0;
 			$order = wc_get_order($order_code);
-			if (!$order) {
+			if (!$order || $this->id !== $order->get_payment_method()) {
 				/* translators: %d: order code */
 				throw new Exception(sprintf(__('Error when get order #%d', 'payos'), $order_code));
 			}
 			$payos_gateway_settings = get_option('payos_gateway_settings');
-			// --------------Xac thuc du lieu webhook-------------------
-			$signature = $this->create_signature($transaction);
-			if (!$body['signature'] || $signature !== $body['signature']) {
-				if (!$is_test_webhook) {
-					$order->update_status($payos_gateway_settings['order_status']['order_status_after_failed']);
-					$order->add_order_note(__('Order has been cancelled', 'payos'));
-				}
-				throw new Exception(__('Data not integrity', 'payos'));
+			// Webhook gửi lặp cùng một giao dịch: không cộng tiền lần nữa
+			$reference = (string) ($transaction['reference'] ?? '');
+			$processed = array_filter((array) $order->get_meta('_wc_order_payos_references', true));
+			if ('' !== $reference && in_array($reference, $processed, true)) {
+				echo esc_html__('Webhook delivered successfully', 'payos');
+				die();
 			}
-			// ---------------------------------------------------------
+			if ('' !== $reference) {
+				$processed[] = $reference;
+				$order->update_meta_data('_wc_order_payos_references', array_values($processed));
+			}
 			// Xu ly du lieu giao dich
 			$current_amount_paid = intval($order->get_meta('_wc_order_payos_amount_paid', true)) ?? 0;
 			$new_transaction_amount = intval($transaction['amount']);
@@ -862,7 +940,7 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		} catch (Exception $e) {
 			$logger->error(wc_print_r($body, true), array('error' => $e->getMessage(), 'source' => 'payos-webhook'));
 			$response = array('code' => $e->getCode(), 'message' => $e->getMessage());
-			http_response_code(500);
+			status_header(500);
 			echo wp_json_encode($response);
 			die();
 		}
@@ -882,8 +960,17 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	{
 		$logger = wc_get_logger();
 		$response = null;
+		$webhook_url = self::get_webhook_url();
+		$this->webhook_error = '';
+		// payOS phải gọi được webhook qua Internet: báo rõ khi website đang chạy ở địa chỉ nội bộ
+		if (self::payos_is_local_url($webhook_url)) {
+			/* translators: %s: webhook URL */
+			$this->webhook_error = sprintf(__('payOS needs to reach your website over the Internet to send payment notifications, but the webhook URL %s is a local address (localhost or LAN). Connect payOS from the public domain of your website. When testing on your computer, open the site through a tunnel (for example Cloudflare Tunnel or ngrok) and connect again.', 'payos'), $webhook_url);
+			$logger->warning($this->webhook_error, array('source' => 'payos-webhook'));
+			return null;
+		}
 		$body = array(
-			"webhookUrl" => self::get_webhook_url()
+			"webhookUrl" => $webhook_url
 		);
 
 		$url  = self::$PAYOS_URL_CONFIRM_WEBHOOK;
@@ -898,15 +985,26 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$response = wp_remote_post($url, $args);
 
 		if (is_wp_error($response)) {
+			/* translators: %s: lỗi kết nối */
+			$this->webhook_error = sprintf(__('Could not connect to payOS: %s', 'payos'), $response->get_error_message());
 			$logger->error(__('Webhook creation request failed: ', 'payos') . $response->get_error_message(), array('source' => 'payos-webhook'));
 			return null;
 		}
 
 		$body_response = json_decode($response['body'], true);
-		if (($response['response']['code'] == 200 || $response['response']['code'] == 201) && $body_response['code'] == '00') {
+		if (($response['response']['code'] == 200 || $response['response']['code'] == 201) && isset($body_response['code']) && $body_response['code'] == '00') {
 			$logger->info(__('Webhook confirmed', 'payos'), array('source' => 'payos-webhook'));
 			$body = wp_remote_retrieve_body($response);
 			return $body;
+		}
+		$code = is_array($body_response) && isset($body_response['code']) ? (string) $body_response['code'] : '';
+		$desc = is_array($body_response) && !empty($body_response['desc']) ? (string) $body_response['desc'] : 'HTTP ' . $response['response']['code'];
+		if ('20' === $code) {
+			/* translators: %s: webhook URL */
+			$this->webhook_error = sprintf(__('payOS could not call the webhook URL %s. Make sure your website is reachable from the Internet over HTTPS and that payOS requests are not blocked by a firewall, maintenance mode or a security plugin.', 'payos'), $webhook_url);
+		} else {
+			/* translators: 1: thông báo lỗi từ payOS, 2: mã lỗi */
+			$this->webhook_error = sprintf(__('payOS responded: %1$s (code %2$s). Check the Client ID and API Key of your payment channel.', 'payos'), $desc, '' !== $code ? $code : '-');
 		}
 
 		$logger->warning(__('Webhook creation response did not meet success criteria.', 'payos'), array('source' => 'payos-webhook', 'error' => $response));
@@ -940,6 +1038,22 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$data_str = "amount={$amount}&cancelUrl={$cancel_url}&description={$description}&orderCode={$order_code}&returnUrl={$return_url}";
 		$signature = hash_hmac('sha256', $data_str, $this->payos_gateway_settings['checksum_key']);
 		return $signature;
+	}
+
+	/**
+	 * Địa chỉ nội bộ mà payOS không gọi tới được: localhost, *.localhost, *.local, *.test, IP mạng LAN.
+	 */
+	public static function payos_is_local_url($url)
+	{
+		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+		$host = trim($host, '[]');
+		if ('' === $host || 'localhost' === $host || preg_match('/\.(localhost|local|test|internal|lan|home\.arpa)$/', $host)) {
+			return true;
+		}
+		if (filter_var($host, FILTER_VALIDATE_IP)) {
+			return false === filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+		}
+		return false;
 	}
 
 	static function get_webhook_url()
