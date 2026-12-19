@@ -563,55 +563,63 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		<?php
 	}
 
+	/**
+	 * Shortcode [payos_checkout]: chỉ hiện khung chờ. Không nhận đơn hàng hay link thanh toán từ nội dung bài viết
+	 * (người viết bài có thể chèn shortcode, trước đây lấy được order key của đơn bất kỳ và chèn được mã JavaScript).
+	 */
 	public function payos_checkout_shortcode($attributes)
 	{
-		// Define your data
+		return $this->payos_checkout_html();
+	}
+
+	/**
+	 * Khung thanh toán payOS ở trang đặt hàng thành công.
+	 *
+	 * @param string        $status       DEFAULT (đang tải) | PENDING (hiện trang thanh toán payOS) | PAID | ERROR.
+	 * @param string        $checkout_url Link thanh toán nhúng của payOS (https://pay.payos.vn/...).
+	 * @param WC_Order|null $order        Đơn hàng (PENDING).
+	 */
+	private function payos_checkout_html($status = 'DEFAULT', $checkout_url = '', $order = null)
+	{
+		$status = in_array($status, array('DEFAULT', 'PENDING', 'PAID', 'ERROR'), true) ? $status : 'DEFAULT';
+		if ('PENDING' === $status && (!$order || 0 !== strpos((string) $checkout_url, self::$PAYOS_CHECKOUT_HOST . '/'))) {
+			$status = 'ERROR';
+		}
 		$payos_data = array(
 			'message' => __('Please wait...', 'payos'),
 			'error_message' => __('Cannot show payment link', 'payos'),
 			'icon' =>  PAYOS_GATEWAY_URL . '/assets/img/failed.png',
 			'redirect_url' => '',
 			'checkout_url' => '',
-			'status' => isset($attributes['status']) ? $attributes['status'] : 'DEFAULT',
+			'status' => $status,
 			'refresh_when_paid' => $this->payos_gateway_settings['refresh_upon_successful_payment']
 		);
 
-		// Test if there is a specific status and set the redirect url and message accordingly
-		if ($payos_data['status'] === 'PENDING' && isset($attributes['order_id'])) {
-			$order = wc_get_order($attributes['order_id']);
-			if ($order) {
-				$payos_data['redirect_url'] = $order->get_checkout_order_received_url();
-				$payos_data['checkout_url'] =  isset($attributes['checkout_url']) ? $attributes['checkout_url'] : '';
-				$payos_data['icon'] =  PAYOS_GATEWAY_URL . '/assets/img/success.png';
-				$payos_data['message'] = __('Order has been successfully paid.', 'payos');
-			}
-		} elseif ($payos_data['status'] === 'PAID') {
+		if ('PENDING' === $status) {
+			$payos_data['redirect_url'] = $order->get_checkout_order_received_url();
+			$payos_data['checkout_url'] = esc_url_raw($checkout_url);
+			$payos_data['icon'] =  PAYOS_GATEWAY_URL . '/assets/img/success.png';
+			$payos_data['message'] = __('Order has been successfully paid.', 'payos');
+		} elseif ('PAID' === $status) {
 			$payos_data['icon'] = PAYOS_GATEWAY_URL . '/assets/img/success.png';
 			$payos_data['message'] = __('Order has been successfully paid.', 'payos');
 			$payos_data['refresh_when_paid'] = 'no';
-		} elseif ($payos_data['status'] === 'ERROR') {
+		} elseif ('ERROR' === $status) {
 			$payos_data['icon'] = PAYOS_GATEWAY_URL . '/assets/img/failed.png';
 			$payos_data['message'] = __('Cannot show payment link', 'payos');
 		}
 
-		// Register and enqueue the script
-		wp_enqueue_style('payos-checkout-styles', PAYOS_GATEWAY_URL . '/assets/css/payos-checkout.css', array(), false, 'all');
-		global $wp_styles;
-		if (isset($wp_styles->registered['payos-checkout-styles']) && $wp_styles->registered['payos-checkout-styles']->args !== 'all') {
-			$wp_styles->registered['payos-checkout-styles']->args = 'all';
-		}
-		wp_register_script('payos-checkout-script', PAYOS_GATEWAY_URL . '/assets/js/payos-checkout.js', array('jquery'), false, true);
+		wp_enqueue_style('payos-checkout-styles', PAYOS_GATEWAY_URL . '/assets/css/payos-checkout.css', array(), PAYOS_GATEWAY_VERSION, 'all');
+		wp_register_script('payos-checkout-script', PAYOS_GATEWAY_URL . '/assets/js/payos-checkout.js', array(), PAYOS_GATEWAY_VERSION, true);
 		wp_localize_script('payos-checkout-script', 'payos_checkout_data', $payos_data);
 		wp_enqueue_script('payos-checkout-script');
 
-		// Output the shortcode content
 		return '<div id="payos-checkout-container"></div>';
 	}
 
-	public function use_payment_gateway_template(string $status = null, string $checkout_url = null, $order = null)
+	public function use_payment_gateway_template(?string $status = null, ?string $checkout_url = null, $order = null)
 	{
-		$order_id = $order ? $order->get_id() : null;
-		echo do_shortcode('[payos_checkout status="' . $status . '" order_id="' . $order_id . '" checkout_url="' . $checkout_url . '"]');
+		echo $this->payos_checkout_html($status ?: 'DEFAULT', (string) $checkout_url, $order); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML cố định
 	}
 
 	/**
@@ -621,8 +629,6 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	 */
 	public function payos_thankyou_page($order_id)
 	{
-		// loading ui
-		$this->use_payment_gateway_template();
 		$logger = wc_get_logger();
 		try {
 			$order = wc_get_order($order_id);
@@ -682,6 +688,14 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 	 * @param int $order_id Order ID.
 	 * @return array
 	 */
+	/**
+	 * payOS chỉ nhận VND: ẩn phương thức khi tiền tệ của giỏ hàng khác VND (số tiền đơn hàng được gửi nguyên sang payOS).
+	 */
+	public function is_available()
+	{
+		return 'VND' === get_woocommerce_currency() && parent::is_available();
+	}
+
 	public function process_payment($order_id)
 	{
 		$order = wc_get_order($order_id);
@@ -707,10 +721,10 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$order = wc_get_order($order_id);
 		$payos_gateway_settings = self::payos_get_gateway_settings();
 		if ($order->get_payment_method() !== 'payos') {
-			throw new Exception(__('Not use PayOS as payment method', 'payos'));
+			throw new Exception(esc_html__('Not use PayOS as payment method', 'payos'));
 		}
 		if (!isset($payos_gateway_settings['use_payment_gateway']) || $payos_gateway_settings['use_payment_gateway'] !== 'yes') {
-			throw new Exception(__('Not use PayOS payment gateway', 'payos'));
+			throw new Exception(esc_html__('Not use PayOS payment gateway', 'payos'));
 		}
 		$payment_link_id = $order->get_meta('_wc_order_payos_payment_link_id') ?? null;
 		if ($payment_link_id) {
@@ -863,14 +877,13 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$txtBody = file_get_contents('php://input');
 		$body = json_decode(str_replace('\\', '\\\\', $txtBody), true);
 		if (!is_array($body) || !isset($body['code'], $body['data']) || !is_array($body['data'])) {
-			status_header(400);
-			echo wp_json_encode(array('code' => 400, 'message' => 'Invalid webhook body'));
-			die();
+			$this->payos_webhook_response(400, 'Invalid webhook body');
 		}
 		$is_test_webhook = ($body['desc'] ?? '') == 'Giao dich thu nghiem' || ($body['data']['description'] ?? '') == 'VQRIO123' || ($body['data']['reference'] ?? '') == 'MA_GIAO_DICH_THU_NGHIEM';
 		try {
+			// Không đưa nội dung từ request (desc...) vào phản hồi: request chưa được xác thực
 			if ($body['code'] !== self::$PAYOS_SUCCESS) {
-				throw new Exception(strval($body['desc']), intval($body['code']));
+				throw new Exception('Webhook code is not ' . self::$PAYOS_SUCCESS);
 			}
 			if ($is_test_webhook) {
 				echo esc_html__('Webhook delivered successfully', 'payos');
@@ -892,33 +905,35 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			// Hai webhook cùng đơn chạy song song sẽ cùng đọc số tiền và mã giao dịch cũ: chỉ một request xử lý,
 			// request kia nhận 409 để bên gửi gửi lại sau
 			if (!$this->payos_lock_order($order_code)) {
-				status_header(409);
-				echo wp_json_encode(array('code' => 409, 'message' => 'Order is being processed'));
-				die();
+				$this->payos_webhook_response(409, 'Order is being processed');
 			}
 			$order = wc_get_order($order_code);
-			if (!$order || $this->id !== $order->get_payment_method()) {
+			if (!$order instanceof WC_Order || $this->id !== $order->get_payment_method()) {
 				/* translators: %d: order code */
 				throw new Exception(sprintf(__('Error when get order #%d', 'payos'), $order_code));
 			}
+			// payOS chỉ nhận VND: số tiền đơn hàng tiền tệ khác không so được với số tiền chuyển khoản
+			if ('VND' !== $order->get_currency()) {
+				/* translators: %d: order code */
+				throw new Exception(sprintf(__('Order #%d is not in VND', 'payos'), $order_code));
+			}
 			$payos_gateway_settings = get_option('payos_gateway_settings');
 			// Webhook gửi lặp cùng một giao dịch: không cộng tiền lần nữa
-			$reference = (string) ($transaction['reference'] ?? '');
+			$reference = is_scalar($transaction['reference'] ?? null) ? (string) $transaction['reference'] : '';
+			if ('' === $reference) {
+				throw new Exception('Missing transaction reference');
+			}
 			$processed = array_filter((array) $order->get_meta('_wc_order_payos_references', true));
-			if ('' !== $reference && in_array($reference, $processed, true)) {
+			if (in_array($reference, $processed, true)) {
 				echo esc_html__('Webhook delivered successfully', 'payos');
 				die();
 			}
 			// Request này chạy quá TTL và request khác đã lấy khoá: không ghi vào đơn, để bên gửi gửi lại
 			if (!$this->payos_renew_order_lock()) {
-				status_header(409);
-				echo wp_json_encode(array('code' => 409, 'message' => 'Order is being processed'));
-				die();
+				$this->payos_webhook_response(409, 'Order is being processed');
 			}
-			if ('' !== $reference) {
-				$processed[] = $reference;
-				$order->update_meta_data('_wc_order_payos_references', array_values($processed));
-			}
+			$processed[] = $reference;
+			$order->update_meta_data('_wc_order_payos_references', array_values($processed));
 			// Xu ly du lieu giao dich
 			$current_amount_paid = intval($order->get_meta('_wc_order_payos_amount_paid', true)) ?? 0;
 			$new_transaction_amount = intval($transaction['amount']);
@@ -967,11 +982,21 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 			die();
 		} catch (Exception $e) {
 			$logger->error(wc_print_r($body, true), array('error' => $e->getMessage(), 'source' => 'payos-webhook'));
-			$response = array('code' => $e->getCode(), 'message' => $e->getMessage());
-			status_header(500);
-			echo wp_json_encode($response);
-			die();
+			$this->payos_webhook_response(500, $e->getMessage());
 		}
+	}
+
+	/**
+	 * Phản hồi lỗi của webhook dạng JSON (Content-Type application/json, nosniff) để trình duyệt không hiểu
+	 * phản hồi là HTML: webhook nhận POST từ bất kỳ đâu, kể cả form trên trang khác do admin vô tình mở.
+	 *
+	 * @param int    $status  HTTP status.
+	 * @param string $message Thông báo do plugin tạo, không chứa dữ liệu của request.
+	 */
+	private function payos_webhook_response($status, $message)
+	{
+		send_nosniff_header();
+		wp_send_json(array('code' => $status, 'message' => $message), $status);
 	}
 
 	/**
@@ -1044,16 +1069,6 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- chỉ xoá đúng khoá của mình
 		$wpdb->delete($wpdb->options, array('option_name' => $this->payos_webhook_lock['name'], 'option_value' => $this->payos_webhook_lock['value']));
 		$this->payos_webhook_lock = null;
-	}
-
-	public function payos_payment_page($order_id)
-	{
-		$order = wc_get_order($order_id);
-		if ($this->id === $order->get_payment_method()) {
-			$payment_url = $this->get_payos_payment_url($order_id);
-			header("Location: {$payment_url}");
-			die();
-		}
 	}
 
 	public function payos_create_webhook($settings)
@@ -1188,16 +1203,18 @@ class WC_payOS_Payment_Gateway extends WC_Payment_Gateway
 		$body = wp_remote_retrieve_body($response);
 		$result = json_decode($body, true);
 
+		if (!is_array($result) || !isset($result['code'])) {
+			throw new Exception(esc_html__('Invalid response from payOS', 'payos'));
+		}
 		if ($result['code'] !== self::$PAYOS_SUCCESS) {
-			throw new Exception(esc_html($result['desc']), intval($result['code']));
+			throw new Exception(esc_html(is_scalar($result['desc'] ?? null) ? (string) $result['desc'] : ''), intval($result['code']));
 		}
 
 		// Check data integrity by verifying the signature
-		$checkout_response = $result['data'];
-		$checkout_response_signature = $this->create_signature($checkout_response);
-
-		if ($checkout_response_signature !== $result['signature']) { // Data integrity check failed
-			throw new Exception(__('Data not integrity', 'payos'));
+		$checkout_response = $result['data'] ?? null;
+		if (!is_array($checkout_response) || !is_string($result['signature'] ?? null)
+			|| !hash_equals($this->create_signature($checkout_response), $result['signature'])) { // Data integrity check failed
+			throw new Exception(esc_html__('Data not integrity', 'payos'));
 		}
 
 		return $checkout_response;

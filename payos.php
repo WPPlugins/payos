@@ -9,16 +9,15 @@
  * Text Domain: payos
  * Requires Plugins: woocommerce
  * Domain Path: /languages
- * Version: 1.0.77
+ * Version: 1.0.78
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Tested up to: 7.1
  * License: GNU General Public License v3.0
  */
 
 
 defined('ABSPATH') or exit;
-define('PAYOS_GATEWAY_VERSION', '1.0.77');
+define('PAYOS_GATEWAY_VERSION', '1.0.78');
 define('PAYOS_GATEWAY_URL', untrailingslashit(plugins_url(basename(plugin_dir_path(__FILE__)), basename(__FILE__))));
 define('PAYOS_GATEWAY_PATH', untrailingslashit(plugin_dir_path(__FILE__)));
 
@@ -72,7 +71,8 @@ function payos_add_setting()
             'show_in_admin_status_list' => true,
             'show_in_admin_all_list' => true,
             'exclude_from_search' => false,
-            'label_count' => _n_noop(__('Underpaid', 'payos') . ' (%s)', __('Underpaid', 'payos') . ' (%s)', 'payos')
+            /* translators: %s: số đơn hàng */
+            'label_count' => _n_noop('Underpaid (%s)', 'Underpaid (%s)', 'payos')
         ));
         update_setting_options();
     }

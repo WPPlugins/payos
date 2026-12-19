@@ -2,10 +2,10 @@
 Contributors: diepmagik, locbt, hungndcasso
 Tags: vietqr, woocommerce, payment gateway, cong thanh toan, deeplink
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.77
-Version: 1.0.77
+Stable tag: 1.0.78
+Version: 1.0.78
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -121,6 +121,14 @@ Khi dùng plugin, bạn đồng ý với [Thoả thuận sử dụng dịch vụ
 7. Trang cài đặt: kết nối kênh thanh toán payOS, tiền tố nội dung, trạng thái đơn hàng
 
 == Changelog ==
+
+= 1.0.78 =
+* Sửa lỗi bảo mật: phản hồi lỗi của webhook có thể bị dùng để chạy mã JavaScript trên website (XSS)
+* Tăng cường bảo mật cho khung thanh toán ở trang đặt hàng thành công
+* Chỉ hiện payOS khi tiền tệ của cửa hàng là VND; bỏ qua thông báo thanh toán của đơn không phải VND hoặc thiếu mã giao dịch
+* Kiểm tra tương thích WordPress 7.2 và WooCommerce 11.4
+* Shortcode [payos_checkout] chỉ hiển thị khung chờ, không còn nhận tham số đơn hàng, link thanh toán
+* Sửa lỗi trang tự tải lại liên tục sau khi thanh toán xong (khi bật "Tải lại trang khi thanh toán thành công")
 
 = 1.0.77 =
 * Tăng cường bảo mật khi xử lý thông báo thanh toán
